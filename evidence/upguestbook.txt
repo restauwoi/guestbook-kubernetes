@@ -1,0 +1,39 @@
+$ docker push ghcr.io/restauwoi/guestbook-kubernetes/guestbook:v2
+The push refers to repository [ghcr.io/restauwoi/guestbook-kubernetes/guestbook]
+f8880fab2b75: Waiting
+0c58036031ea: Waiting
+9e5b498f9cbc: Waiting
+2ffff4d1ca20: Waiting
+710f3da1112f: Waiting
+36a2725b5f1a: Waiting
+2ffff4d1ca20: Waiting
+710f3da1112f: Waiting
+36a2725b5f1a: Waiting
+f8880fab2b75: Waiting
+0c58036031ea: Waiting
+9e5b498f9cbc: Waiting
+f8880fab2b75: Waiting
+0c58036031ea: Waiting
+9e5b498f9cbc: Waiting
+2ffff4d1ca20: Waiting
+710f3da1112f: Waiting
+36a2725b5f1a: Waiting
+f8880fab2b75: Waiting
+0c58036031ea: Waiting
+9e5b498f9cbc: Waiting
+2ffff4d1ca20: Waiting
+710f3da1112f: Waiting
+36a2725b5f1a: Waiting
+2ffff4d1ca20: Layer already exists
+710f3da1112f: Layer already exists
+36a2725b5f1a: Layer already exists
+f8880fab2b75: Waiting
+0c58036031ea: Waiting
+9e5b498f9cbc: Layer already exists
+f8880fab2b75: Waiting
+0c58036031ea: Waiting
+f8880fab2b75: Waiting
+0c58036031ea: Waiting
+f8880fab2b75: Pushed
+0c58036031ea: Pushed
+v2: digest: sha256:d78ac26fe5d06fad7f3c784ef4bcd0f3ff96ca8e5a14f587c349e3ec8aed66f3 size: 856

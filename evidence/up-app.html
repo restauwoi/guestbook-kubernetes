@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Guestbook - v2</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="script.js" defer></script>
+</head>
+<body>
+  <main>
+    <h1>Guestbook - v2</h1>
+    <form id="guestbook-form" method="post">
+      <label for="guestbook-entry">Leave a message</label>
+      <textarea id="guestbook-entry" name="message" rows="3" maxlength="280" required></textarea>
+      <button type="submit">Sign the guestbook</button>
+      <p id="form-status" role="status"></p>
+    </form>
+    <section aria-labelledby="entries-title">
+      <h2 id="entries-title">Messages</h2>
+      <ul id="guestbook-entries"></ul>
+    </section>
+  </main>
+</body>
+</html>

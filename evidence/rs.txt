@@ -1,0 +1,14 @@
+$ kubectl rollout undo deployment/guestbook --to-revision=1
+deployment.apps/guestbook rolled back
+$ kubectl rollout status deployment/guestbook
+Waiting for deployment "guestbook" rollout to finish: 1 old replicas are pending termination...
+Waiting for deployment "guestbook" rollout to finish: 1 old replicas are pending termination...
+deployment "guestbook" successfully rolled out
+$ kubectl get rs
+NAME                   DESIRED   CURRENT   READY   AGE
+guestbook-59947d597    0         0         0       10s
+guestbook-77fd98f4f6   1         1         1       87s
+$ kubectl get rs -l app=guestbook -o wide
+NAME                   DESIRED   CURRENT   READY   AGE   CONTAINERS   IMAGES         SELECTOR
+guestbook-59947d597    0         0         0       10s   guestbook    guestbook:v2   app=guestbook,pod-template-hash=59947d597
+guestbook-77fd98f4f6   1         1         1       87s   guestbook    guestbook:v1   app=guestbook,pod-template-hash=77fd98f4f6

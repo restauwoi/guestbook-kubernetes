@@ -1,4 +1,4 @@
-﻿# Guestbook Kubernetes
+# Guestbook Kubernetes
 
 Final project for IBM's containers, Kubernetes, and OpenShift course. The Go app accepts messages on port 3000. The deployment shares messages through Redis, so a new Guestbook Pod can read messages written before a rollout.
 
@@ -35,4 +35,6 @@ docker push "$image:v2" | tee upguestbook.txt
 
 Use the IBM-qualified image names in the manifests when running in Skills Network. The workflow instead loads locally built images into kind. The v2 manifest changes the CPU request from 20m to 2m and the limit from 50m to 5m to match the lab rollout exercise.
 
-[Jawaban pengumpulan](JAWABAN.md)
+Jawaban pengumpulan <https://github.com/restauwoi/guestbook-kubernetes/blob/main/JAWABAN.md>
+
+Workflow berhasil <https://github.com/restauwoi/guestbook-kubernetes/actions/runs/47523648142>

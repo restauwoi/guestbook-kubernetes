@@ -1,0 +1,55 @@
+$ kubectl rollout history deployment/guestbook
+deployment.apps/guestbook
+REVISION  CHANGE-CAUSE
+1         Guestbook v1: CPU request 20m, limit 50m
+2         Guestbook v2: CPU request 2m, limit 5m
+
+$ kubectl rollout history deployment/guestbook --revision=1
+deployment.apps/guestbook with revision #1
+Pod Template:
+  Labels:	app=guestbook
+	pod-template-hash=77fd98f4f6
+  Annotations:	kubernetes.io/change-cause: Guestbook v1: CPU request 20m, limit 50m
+  Containers:
+   guestbook:
+    Image:	guestbook:v1
+    Port:	3000/TCP (http)
+    Host Port:	0/TCP (http)
+    Limits:
+      cpu:	50m
+      memory:	64Mi
+    Requests:
+      cpu:	20m
+      memory:	16Mi
+    Readiness:	http-get http://:http/healthz delay=0s timeout=1s period=2s #success=1 #failure=3
+    Environment:
+      REDIS_ADDR:	redis-master:6379
+    Mounts:	<none>
+  Volumes:	<none>
+  Node-Selectors:	<none>
+  Tolerations:	<none>
+
+$ kubectl rollout history deployment/guestbook --revision=2
+deployment.apps/guestbook with revision #2
+Pod Template:
+  Labels:	app=guestbook
+	pod-template-hash=59947d597
+  Annotations:	kubernetes.io/change-cause: Guestbook v2: CPU request 2m, limit 5m
+  Containers:
+   guestbook:
+    Image:	guestbook:v2
+    Port:	3000/TCP (http)
+    Host Port:	0/TCP (http)
+    Limits:
+      cpu:	5m
+      memory:	64Mi
+    Requests:
+      cpu:	2m
+      memory:	16Mi
+    Readiness:	http-get http://:http/healthz delay=0s timeout=1s period=2s #success=1 #failure=3
+    Environment:
+      REDIS_ADDR:	redis-master:6379
+    Mounts:	<none>
+  Volumes:	<none>
+  Node-Selectors:	<none>
+  Tolerations:	<none>

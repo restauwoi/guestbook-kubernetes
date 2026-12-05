@@ -3,32 +3,44 @@ kind: Deployment
 metadata:
   name: guestbook
   labels:
-    app: guestbook 
+    app: guestbook
+  annotations:
+    kubernetes.io/change-cause: "Guestbook v1: CPU request 20m, limit 50m"
 spec:
   replicas: 1
+  revisionHistoryLimit: 2
   selector:
     matchLabels:
       app: guestbook
   strategy:
-    rollingUpdate:
-      maxSurge: 25%
-      maxUnavailable: 25%
     type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
   template:
     metadata:
       labels:
         app: guestbook
     spec:
       containers:
-      - image: us.icr.io/<your sn labs namespace>/guestbook:v1
-        imagePullPolicy: Always
-        name: guestbook
-        ports:
-        - containerPort: 3000
-          name: http
-        resources:
-          limits:
-            cpu: 50m
-          requests:
-            cpu: 20m  
-  replicas: 1
+        - name: guestbook
+          image: guestbook:v1
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: REDIS_ADDR
+              value: redis-master:6379
+          ports:
+            - name: http
+              containerPort: 3000
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 2
+          resources:
+            requests:
+              cpu: 20m
+              memory: 16Mi
+            limits:
+              cpu: 50m
+              memory: 64Mi

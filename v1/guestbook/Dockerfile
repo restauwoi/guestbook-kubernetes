@@ -1,37 +1,14 @@
-# Please choose from the below set of Docker commands to complete your Dockerfile:
-
-# COPY
-# RUN
-# ADD
-# EXPOSE
-# FROM
-# CMD
-# PUSH
-# PULL
-# WORKDIR
-
-
-FROM golang:1.18 AS builder
-
+FROM golang:1.25-alpine AS builder
 WORKDIR /app
+COPY v1/guestbook/go.mod v1/guestbook/main.go ./
+RUN go mod tidy && CGO_ENABLED=0 go build -trimpath -o /guestbook .
 
-COPY main.go .
-
-RUN go mod init guestbook
-RUN go mod tidy
-
-RUN go build -o main main.go
-
-FROM ubuntu:18.04
-
-<Please fill in the required Docker command> --from=builder /app/main /app/guestbook
-
-<Please fill in the required Docker command> public/index.html /app/public/index.html
-<Please fill in the required Docker command> public/script.js /app/public/script.js
-<Please fill in the required Docker command> public/style.css /app/public/style.css
-<Please fill in the required Docker command> public/jquery.min.js /app/public/jquery.min.js
-
+FROM alpine:3.22
 WORKDIR /app
-
-CMD ["./guestbook"]
-<Please fill in the required Docker command> 3000
+ARG VERSION=v1
+COPY --from=builder /guestbook /app/guestbook
+COPY v1/guestbook/public/style.css v1/guestbook/public/script.js /app/public/
+COPY ${VERSION}/guestbook/public/index.html /app/public/index.html
+USER 65532:65532
+EXPOSE 3000
+ENTRYPOINT ["/app/guestbook"]

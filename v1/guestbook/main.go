@@ -1,194 +1,123 @@
-/*
+﻿/*
 Copyright 2014 The Kubernetes Authors.
 
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
-
-    http://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
+Licensed under the Apache License, Version 2.0.
+A copy of the license is in the repository root.
 */
 
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"io"
+	"log"
 	"net/http"
 	"os"
 	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
 
-	"github.com/codegangsta/negroni"
-	"github.com/gorilla/mux"
-	"github.com/xyproto/simpleredis/v2"
+	"github.com/redis/go-redis/v9"
 )
 
-var (
-	// For when Redis is used
-	masterPool *simpleredis.ConnectionPool
-	slavePool  *simpleredis.ConnectionPool
-
-	// For when Redis is not used, we just keep it in memory
-	lists map[string][]string = map[string][]string{}
+const (
+	listKey    = "guestbook:entries"
+	maxEntries = 100
+	maxMessage = 280
 )
 
-type Input struct {
-	InputText string `json:"input_text"`
+type entries struct {
+	redis *redis.Client
+	mutex sync.Mutex
+	local []string
 }
 
-func GetList(key string) ([]string, error) {
-	// Using Redis
-	if slavePool != nil {
-		list := simpleredis.NewList(slavePool, key)
-		if result, err := list.GetAll(); err == nil {
-			return result, err
-		}
-		// if we can't talk to the slave then assume its not running yet
-		// so just try to use the master instead
+func (store *entries) list(ctx context.Context) ([]string, error) {
+	if store.redis != nil {
+		return store.redis.LRange(ctx, listKey, 0, maxEntries-1).Result()
 	}
-
-	// if the slave doesn't exist, read from the master
-	if masterPool != nil {
-		list := simpleredis.NewList(masterPool, key)
-		return list.GetAll()
-	}
-
-	// if neither exist, we're probably in "in-memory" mode
-	return lists[key], nil
+	store.mutex.Lock()
+	defer store.mutex.Unlock()
+	return append([]string{}, store.local...), nil
 }
 
-func AppendToList(item string, key string) ([]string, error) {
-	var err error
-	items := []string{}
-
-	// Using Redis
-	if masterPool != nil {
-		list := simpleredis.NewList(masterPool, key)
-		list.Add(item)
-		items, err = list.GetAll()
-		if err != nil {
-			return nil, err
-		}
-	} else {
-		items = lists[key]
-		items = append(items, item)
-		lists[key] = items
+func (store *entries) add(ctx context.Context, message string) error {
+	if store.redis != nil {
+		_, err := store.redis.TxPipelined(ctx, func(pipe redis.Pipeliner) error {
+			pipe.LPush(ctx, listKey, message)
+			pipe.LTrim(ctx, listKey, 0, maxEntries-1)
+			return nil
+		})
+		return err
 	}
-	return items, nil
+	store.mutex.Lock()
+	defer store.mutex.Unlock()
+	store.local = append([]string{message}, store.local...)
+	if len(store.local) > maxEntries {
+		store.local = store.local[:maxEntries]
+	}
+	return nil
 }
 
-func ListRangeHandler(rw http.ResponseWriter, req *http.Request) {
-	var data []byte
-
-	items, err := GetList(mux.Vars(req)["key"])
-	if err != nil {
-		data = []byte("Error getting list: " + err.Error() + "\n")
-	} else {
-		if data, err = json.MarshalIndent(items, "", ""); err != nil {
-			data = []byte("Error marhsalling list: " + err.Error() + "\n")
-		}
+func reply(w http.ResponseWriter, status int, body any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(body); err != nil {
+		log.Printf("write response: %v", err)
 	}
-
-	rw.Write(data)
-}
-
-func ListPushHandler(rw http.ResponseWriter, req *http.Request) {
-	var data []byte
-
-	key := mux.Vars(req)["key"]
-	value := mux.Vars(req)["value"]
-
-	items, err := AppendToList(value, key)
-
-	if err != nil {
-		data = []byte("Error adding to list: " + err.Error() + "\n")
-	} else {
-		if data, err = json.MarshalIndent(items, "", ""); err != nil {
-			data = []byte("Error marshalling list: " + err.Error() + "\n")
-		}
-
-	}
-	rw.Write(data)
-}
-
-func InfoHandler(rw http.ResponseWriter, req *http.Request) {
-	info := ""
-
-	// Using Redis
-	if masterPool != nil {
-		i, err := masterPool.Get(0).Do("INFO")
-		if err != nil {
-			info = "Error getting DB info: " + err.Error()
-		} else {
-			info = string(i.([]byte))
-		}
-	} else {
-		info = "In-memory datastore (not redis)"
-	}
-	rw.Write([]byte(info + "\n"))
-}
-
-func EnvHandler(rw http.ResponseWriter, req *http.Request) {
-	environment := make(map[string]string)
-	for _, item := range os.Environ() {
-		splits := strings.Split(item, "=")
-		key := splits[0]
-		val := strings.Join(splits[1:], "=")
-		environment[key] = val
-	}
-
-	data, err := json.MarshalIndent(environment, "", "")
-	if err != nil {
-		data = []byte("Error marshalling env vars: " + err.Error())
-	}
-
-	rw.Write(data)
-}
-
-func HelloHandler(rw http.ResponseWriter, req *http.Request) {
-	rw.Write([]byte("Hello from guestbook. " +
-		"Your app is up! (Hostname: " +
-		os.Getenv("HOSTNAME") +
-		")\n"))
-}
-
-// Support multiple URL schemes for different use cases
-func findRedisURL() string {
-	host := os.Getenv("REDIS_MASTER_SERVICE_HOST")
-	port := os.Getenv("REDIS_MASTER_SERVICE_PORT")
-	password := os.Getenv("REDIS_MASTER_SERVICE_PASSWORD")
-	master_port := os.Getenv("REDIS_MASTER_PORT")
-
-	if host != "" && port != "" && password != "" {
-		return password + "@" + host + ":" + port
-	} else if master_port != "" {
-		return "redis-master:6379"
-	}
-	return ""
 }
 
 func main() {
-	// When using Redis, setup our DB connections
-	url := findRedisURL()
-	if url != "" {
-		masterPool = simpleredis.NewConnectionPoolHost(url)
-		defer masterPool.Close()
-		slavePool = simpleredis.NewConnectionPoolHost("redis-slave:6379")
-		defer slavePool.Close()
+	store := &entries{}
+	if address := os.Getenv("REDIS_ADDR"); address != "" {
+		store.redis = redis.NewClient(&redis.Options{
+			Addr: address, DialTimeout: time.Second, ReadTimeout: time.Second, WriteTimeout: time.Second,
+			PoolSize: 10, MaxRetries: -1,
+		})
+		defer store.redis.Close()
 	}
 
-	r := mux.NewRouter()
-	r.Path("/lrange/{key}").Methods("GET").HandlerFunc(ListRangeHandler)
-	r.Path("/rpush/{key}/{value}").Methods("GET").HandlerFunc(ListPushHandler)
-	r.Path("/info").Methods("GET").HandlerFunc(InfoHandler)
-	r.Path("/env").Methods("GET").HandlerFunc(EnvHandler)
-	r.Path("/hello").Methods("GET").HandlerFunc(HelloHandler)
+	mux := http.NewServeMux()
+	mux.Handle("GET /", http.FileServer(http.Dir("public")))
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("GET /entries", func(w http.ResponseWriter, r *http.Request) {
+		items, err := store.list(r.Context())
+		if err != nil {
+			reply(w, http.StatusServiceUnavailable, map[string]string{"error": "Guestbook storage is unavailable."})
+			return
+		}
+		reply(w, http.StatusOK, items)
+	})
+	mux.HandleFunc("POST /entries", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Message string `json:"message"`
+		}
+		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+		if err := decoder.Decode(&body); err != nil || decoder.Decode(new(any)) != io.EOF {
+			reply(w, http.StatusBadRequest, map[string]string{"error": "Send a valid message."})
+			return
+		}
+		message := strings.TrimSpace(body.Message)
+		if message == "" || utf8.RuneCountInString(message) > maxMessage {
+			reply(w, http.StatusBadRequest, map[string]string{"error": "Enter a message up to 280 characters."})
+			return
+		}
+		if err := store.add(r.Context(), message); err != nil {
+			reply(w, http.StatusServiceUnavailable, map[string]string{"error": "Guestbook storage is unavailable."})
+			return
+		}
+		reply(w, http.StatusCreated, map[string]string{"message": message})
+	})
 
-	n := negroni.Classic()
-	n.UseHandler(r)
-	n.Run(":3000")
+	server := &http.Server{
+		Addr: ":3000", Handler: mux, ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 45 * time.Second,
+	}
+	log.Print("Guestbook listening on :3000")
+	log.Fatal(server.ListenAndServe())
 }

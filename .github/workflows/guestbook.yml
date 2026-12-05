@@ -1,0 +1,68 @@
+name: Guestbook Kubernetes evidence
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['README.md', 'JAWABAN.md', 'evidence/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  guestbook:
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Build Guestbook v1 and v2
+        run: |
+          docker build -f v1/guestbook/Dockerfile --build-arg VERSION=v1 -t guestbook:v1 .
+          docker build -f v1/guestbook/Dockerfile --build-arg VERSION=v2 -t guestbook:v2 .
+      - name: Publish and capture Docker digest
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p evidence
+          image="ghcr.io/${GITHUB_REPOSITORY,,}/guestbook"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          for version in v1 v2; do
+            docker tag "guestbook:$version" "$image:$version"
+            file=ghcr-v1
+            if [[ "$version" = v2 ]]; then file=upguestbook; fi
+            {
+              echo "\$ docker push $image:$version"
+              docker push "$image:$version"
+            } | tee "evidence/$file.txt"
+            grep -E 'digest: sha256:[0-9a-f]{64}' "evidence/$file.txt"
+          done
+      - name: Create disposable Kubernetes cluster
+        uses: helm/kind-action@v1
+        with:
+          cluster_name: guestbook
+          node_image: kindest/node:v1.33.1
+      - name: Install Metrics Server in kind
+        run: |
+          kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/download/v0.8.1/components.yaml
+          kubectl -n kube-system patch deployment metrics-server --type=json             -p='[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--kubelet-insecure-tls"}]'
+          kubectl -n kube-system rollout status deployment/metrics-server --timeout=150s
+          kubectl wait --for=condition=Available apiservice/v1beta1.metrics.k8s.io --timeout=120s
+      - name: Load images and verify HPA, rollout and rollback
+        run: |
+          kind load docker-image guestbook:v1 guestbook:v2 --name guestbook
+          bash scripts/verify-kubernetes.sh
+      - name: Inspect an unsuccessful test
+        if: failure()
+        run: |
+          kubectl get pods -A || true
+          kubectl describe hpa guestbook -n guestbook-lab || true
+          kubectl -n kube-system logs deployment/metrics-server || true
+      - name: Save terminal evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: guestbook-terminal-evidence
+          path: evidence/*.txt
+          if-no-files-found: warn
